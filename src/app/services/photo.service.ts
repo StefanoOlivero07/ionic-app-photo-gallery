@@ -1,17 +1,21 @@
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
 // CHANGE: Add the following import
 import { Camera, CameraDirection } from '@capacitor/camera';
 import { Filesystem, Directory } from '@capacitor/filesystem';
-import { key } from 'ionicons/icons';
 import { Preferences } from '@capacitor/preferences';
+import { Platform } from '@ionic/angular';
+import { Capacitor } from '@capacitor/core';
+
 @Injectable({
   providedIn: 'root',
 })
 export class PhotoService {
-  public photos: UserPhoto[] = [];
+  public platform: Platform = inject(Platform);
 
   // Chiave per reperire le foto memorizzate nel local storage del browser
   private PHOTO_STORAGE: string = "photos";
+
+  public photos: UserPhoto[] = [];
 
   public async addNewToGallery() {
     // Scattiamo una foto
@@ -34,20 +38,42 @@ export class PhotoService {
   }
 
   private async savePicture(webPath: string) {
-    const response = await fetch(webPath);
-    const blob = await response.blob();
-    const base64Data = (await this.convertBlobToBase64(blob)) as string;
+    let base64Data: string | Blob;
+
+    if (this.platform.is("hybrid")) {
+      // Sono su dispositivo
+      const file = await Filesystem.readFile({
+        "path": webPath
+      });
+      base64Data = file.data;
+    }
+    else {
+      // Sono su web browser
+      const response = await fetch(webPath);
+      const blob = await response.blob();
+      base64Data = (await this.convertBlobToBase64(blob)) as string;
+    }
 
     const fileName: string = Date.now() + ".jpeg";
-    const savedFile = Filesystem.writeFile({
+    const savedFile = await Filesystem.writeFile({
       "path": fileName,
       "data": base64Data,
       "directory": Directory.Data
     });
 
-    return {
-      "filePath": fileName,
-      "webViewPath": webPath
+    if (this.platform.is('hybrid')) {
+      // Display the new image by rewriting the 'file://' path to HTTP
+      return {
+        filePath: savedFile.uri,
+        webViewPath: Capacitor.convertFileSrc(savedFile.uri),
+      };
+    } else {
+      // Use webPath to display the new image instead of base64 since it's
+      // already loaded into memory
+      return {
+        filePath: fileName,
+        webViewPath: webPath,
+      };
     }
   }
 
@@ -66,15 +92,19 @@ export class PhotoService {
     const { value: photoList } = await Preferences.get({ key: this.PHOTO_STORAGE });
     this.photos = (photoList ? JSON.parse(photoList) : []) as UserPhoto[];
 
-    for (let photo of this.photos) {
-      // Read each saved photo's data from the Filesystem
-      const readFile = await Filesystem.readFile({
-        path: photo.filePath,
-        directory: Directory.Data,
-      });
-
-      // Web platform only: Load the photo as base64 data
-      photo.webViewPath = `data:image/jpeg;base64,${readFile.data}`;
+    if (!
+      this.platform.is("hybrid")) {
+        // Solo se NON sono su un dispositivo fisico, ma su web Browser
+        for (let photo of this.photos) {
+          // Read each saved photo's data from the Filesystem
+          const readFile = await Filesystem.readFile({
+            path: photo.filePath,
+            directory: Directory.Data,
+          });
+    
+          // Web platform only: Load the photo as base64 data
+          photo.webViewPath = `data:image/jpeg;base64,${readFile.data}`;
+        }
     }
   }
 }
