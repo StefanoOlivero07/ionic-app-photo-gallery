@@ -14,7 +14,7 @@ export class Tab2Page {
   public photoService: PhotoService = inject(PhotoService);
 
   constructor() {
-    addIcons({ camera })
+    addIcons({ camera });
   }
 
   ngOnInit() {
